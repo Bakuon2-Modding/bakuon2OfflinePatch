@@ -39,6 +39,25 @@ namespace BakuonOfflinePatch
                         gm.playerName = "OfflinePlayer";
                     }
 
+                    // 新規プレイヤー (キャラデータ未保存かつ初期キャラ未選択):
+                    // 本編の「ユーザデータ未登録」と同じく初期キャラ選択へ進める。
+                    // 名前はタイトルの入力欄で入力済みなので、名前入力窓は飛ばして選択画面を出す。
+                    // 選択→登録 (RegistrationUserData パッチで初期キャラを保存)→タイトル再読み込み→再度スタート。
+                    bool hasUnitData = OfflineSaveDataManager.HasUnitData();
+                    int starterUnitID = OfflineSaveDataManager.LoadStarterUnitID();
+                    var titleManager = SingletonMonoBehaviour<TitleSceneManager>.Instance;
+                    if (!hasUnitData && starterUnitID < 0 && titleManager != null)
+                    {
+                        LogHelper.LogInfo("[GetUserData] 新規プレイヤー: 初期キャラ選択画面を表示");
+                        titleManager.playerName = gm.playerName;
+                        titleManager.ShowWelcomeWindow();
+                        titleManager.ShowCharacterSelectWindow();
+                        __instance.GetType().GetField("isBusy",
+                            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                            ?.SetValue(__instance, false);
+                        return false; // 本編同様、登録が済むまでログインを進めない
+                    }
+
                     // セーブデータを読み込み
                     gm.LoadSaveData();
 
@@ -58,11 +77,14 @@ namespace BakuonOfflinePatch
                         }
                     }
 
-                    // 全キャラクターをレベル1・全所持で作成（オフラインではガチャが使えないため）
-                    // セーブデータがあればLoadAllData()でレベル等が復元される
+                    // 本編 GetUserData と同じく全キャラを未所持 (stockValue=0) で作成し、
+                    // 新規登録直後だけ選んだ初期キャラを所持にする。入手はガチャ/尺坂くじ (本編の経路)。
+                    // セーブデータがあればLoadAllData()で所持数・レベル等が復元される
+                    // (旧版の全キャラ強制開放で保存されたセーブは所持のまま残す)
                     for (int i = 0; i < 37; i++)
                     {
-                        gm.CreateHoldUnitPrefab(i, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, "", 1, "");
+                        int stockValue = (!hasUnitData && i == starterUnitID) ? 1 : 0;
+                        gm.CreateHoldUnitPrefab(i, stockValue, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, "", 1, "");
                     }
                     gm.stockUnitDataList.Sort((UnitData a, UnitData b) => a.property.sortOrder - b.property.sortOrder);
 
@@ -117,6 +139,22 @@ namespace BakuonOfflinePatch
 
                     // NTPDateTimeを設定（ミッションの日付比較に必要）
                     gm.NTPDateTime = DateTime.Now;
+
+                    // ガンナー坂本は尺坂の森の強制変身専用で本編に入手経路がない。
+                    // 旧版の全キャラ強制開放で所持になったセーブを本編どおり未所持へ戻す
+                    var gunner = UnitData.GetStockUnitData(UnitData.enumUnitID.SAKAMOTO_GUNNER);
+                    if (gunner != null && gunner.stockValue > 0)
+                    {
+                        gunner.stockValue = 0;
+                        LogHelper.LogInfo("[GetUserData] ガンナー坂本を未所持に戻しました");
+                    }
+
+                    // 選択キャラが未所持なら、本編同様に所持キャラの先頭へ切り替える
+                    if (gm.primaryUnitData != null && gm.primaryUnitData.stockValue <= 0)
+                    {
+                        LogHelper.LogInfo($"[GetUserData] 選択キャラ {gm.primaryUnitData.unitID} が未所持のため切り替えます");
+                        gm.primaryUnitData = null;
+                    }
 
                     // LoadAllData後、プライマリキャラクターが未設定なら先頭キャラを設定
                     if (gm.primaryUnitData == null && gm.stockUnitDataList != null && gm.stockUnitDataList.Count > 0)
@@ -209,14 +247,34 @@ namespace BakuonOfflinePatch
         {
             try
             {
-                // デリゲートを呼び出して成功を通知
-                __instance.GetType().GetMethod("RunDelegateOnFinishedNetworkProcess",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
-                    ?.Invoke(__instance, new object[] { true });
+                // 本編がサーバーへ書く初期データのうち、選んだ初期キャラ・選択キャラ・所属国家を保存
+                // (Coin=500 はオフラインの初回付与 (GetUserData) が別にあるので保存しない)
+                var titleManager = SingletonMonoBehaviour<TitleSceneManager>.Instance;
+                var starter = titleManager != null && titleManager.selectedCharacterIconButton != null
+                    ? titleManager.selectedCharacterIconButton.ownerUnitData
+                    : null;
+                if (starter == null)
+                {
+                    LogHelper.LogError("[Registration] 初期キャラが選択されていません");
+                    __instance.GetType().GetField("isBusy",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                        ?.SetValue(__instance, false);
+                    __instance.GetType().GetMethod("RunDelegateOnFinishedNetworkProcess",
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                        ?.Invoke(__instance, new object[] { false });
+                    return false;
+                }
+                OfflineSaveDataManager.SaveStarter((int)starter.unitID, (int)starter.property.countryID);
+                LogHelper.LogInfo($"[Registration] 初期キャラ {starter.unitID} を登録");
 
                 __instance.GetType().GetField("isBusy",
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                     ?.SetValue(__instance, false);
+
+                // デリゲートを呼び出して成功を通知
+                __instance.GetType().GetMethod("RunDelegateOnFinishedNetworkProcess",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                    ?.Invoke(__instance, new object[] { true });
 
                 return false;
             }

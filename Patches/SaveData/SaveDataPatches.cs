@@ -28,6 +28,7 @@ namespace BakuonOfflinePatch
         private const string TAG_MISSION_DATA = "offline_missionData";
         private const string TAG_MISSION_UPDATE_TIME = "offline_missionUpdateTime";
         private const string TAG_COUNTRY = "offline_country";
+        private const string TAG_STARTER_UNIT_ID = "offline_starterUnitID";
 
         // マイカード（プロフィールカード）の編集内容
         private const string TAG_MYCARD_SUBNAME = "offline_mycard_subName";
@@ -69,6 +70,55 @@ namespace BakuonOfflinePatch
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// キャラクターデータが保存済みか (未保存=キャラ未登録の新規プレイヤー)
+        /// </summary>
+        public static bool HasUnitData()
+        {
+            try
+            {
+                return ES2.Exists(SAVE_FILE + "?tag=" + TAG_UNIT_DATA);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 新規登録で選んだ初期キャラを保存 (本編 RegistrationUserData の UnitData/AvaterUnitID/Country 相当)
+        /// </summary>
+        public static void SaveStarter(int unitID, int countryID)
+        {
+            try
+            {
+                ES2.Save(unitID, SAVE_FILE + "?tag=" + TAG_STARTER_UNIT_ID);
+                ES2.Save(unitID, SAVE_FILE + "?tag=" + TAG_PRIMARY_UNIT_ID);
+                ES2.Save(countryID, SAVE_FILE + "?tag=" + TAG_COUNTRY);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.LogError($"[OfflineSave] 初期キャラ保存エラー: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 新規登録で選んだ初期キャラ (未登録なら -1)
+        /// </summary>
+        public static int LoadStarterUnitID()
+        {
+            try
+            {
+                if (ES2.Exists(SAVE_FILE + "?tag=" + TAG_STARTER_UNIT_ID))
+                    return ES2.Load<int>(SAVE_FILE + "?tag=" + TAG_STARTER_UNIT_ID);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.LogError($"[OfflineLoad] 初期キャラ読み込みエラー: {ex.Message}");
+            }
+            return -1;
         }
 
         /// <summary>

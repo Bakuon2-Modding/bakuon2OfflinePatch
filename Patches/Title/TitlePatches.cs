@@ -273,4 +273,27 @@ namespace BakuonOfflinePatch
             }
         }
     }
+
+    // ==========================================
+    // 初期キャラ選択画面の「戻る」: 本編は名前入力窓へ戻すが、オフラインの名前は
+    // タイトルの入力欄で入れるため、タイトルへ戻して名前を直せるようにする
+    // ==========================================
+    [HarmonyPatch(typeof(TitleSceneManager), "PressedBackToNameInputWindowButton")]
+    public static class TitleSceneManager_PressedBackToNameInputWindowButton_Patch
+    {
+        static bool Prefix(TitleSceneManager __instance)
+        {
+            try
+            {
+                __instance.characterSelectWindow.SetActive(false);
+                __instance.PressedBackToTitleButton();
+                return false;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.LogError($"[Title] 初期キャラ選択の戻るエラー: {ex}");
+                return true;
+            }
+        }
+    }
 }

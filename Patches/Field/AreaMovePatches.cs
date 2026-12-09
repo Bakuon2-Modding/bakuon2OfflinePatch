@@ -342,10 +342,29 @@ namespace BakuonOfflinePatch
     [HarmonyPatch(typeof(AreaMoveWindowController), "MoveArea")]
     public static class AreaMoveWindowController_MoveArea_Patch
     {
+        // 連打ガード: 移動を開始したウィンドウ。閉じるアニメ(0.2秒)中やフェード中も
+        // ボタンが押せてしまい、オンラインでは StartJoinOrCreateRoom が連打回数ぶん走っていた
+        // (実ログで 1.2 秒に 9 回)。同じウィンドウからの 2 回目以降は無視する。
+        private static AreaMoveWindowController movingWindow;
+
+        private static bool BeginMove(AreaMoveWindowController window)
+        {
+            if (movingWindow != null && movingWindow == window) return false;
+            movingWindow = window;
+            if (window.mapChangeButton != null) window.mapChangeButton.interactable = false;
+            return true;
+        }
+
         static bool Prefix(AreaMoveWindowController __instance)
         {
             try
             {
+                if ((PhotonNetwork.offlineMode || OnlineMode.IsActive) &&
+                    movingWindow != null && movingWindow == __instance)
+                {
+                    return false;
+                }
+
                 // オフラインモードの場合、直接シーン移動
                 if (PhotonNetwork.offlineMode)
                 {
@@ -366,6 +385,8 @@ namespace BakuonOfflinePatch
 
                     // 選択したチャンネルを保持（フィールド名表示でCH番号を正しく出すため）
                     OfflineFieldSelection.Set(channelController);
+
+                    if (!BeginMove(__instance)) return false;
 
                     // 経路A(直接LoadScene)はPUNcontrollerの部屋を作らないため、
                     // 前回の遺跡/アトラクション部屋名が残らないようクリアする。
@@ -459,6 +480,10 @@ namespace BakuonOfflinePatch
 
                     // 選択したチャンネルを保持（フィールド名表示でCH番号を正しく出すため）
                     OfflineFieldSelection.Set(channelController);
+
+                    if (!BeginMove(__instance)) return false;
+                    // オフライン経路と同じくウィンドウを閉じる (残したままだとフェード中も押せる)
+                    __instance.PressedCancelButton();
 
                     SingletonMonoBehaviour<GameManager>.Instance.matchingRoomData.gameName = channelController.myRoomData.gameName;
                     LogHelper.LogInfo($"[AreaMove] JOIN_OR_CREATE: {roomName} / {loadScene}");
