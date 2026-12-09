@@ -141,12 +141,20 @@ namespace BakuonOfflinePatch
                     gm.NTPDateTime = DateTime.Now;
 
                     // ガンナー坂本は尺坂の森の強制変身専用で本編に入手経路がない。
-                    // 旧版の全キャラ強制開放で所持になったセーブを本編どおり未所持へ戻す
+                    // 旧版の全キャラ強制開放で所持になったセーブを本編どおり未所持へ戻す。
+                    // 他MOD (Bakuon2Plus) が ModGrantedUnits で所持扱いを求めていれば所持にする
                     var gunner = UnitData.GetStockUnitData(UnitData.enumUnitID.SAKAMOTO_GUNNER);
-                    if (gunner != null && gunner.stockValue > 0)
+                    if (gunner != null)
                     {
-                        gunner.stockValue = 0;
-                        LogHelper.LogInfo("[GetUserData] ガンナー坂本を未所持に戻しました");
+                        if (ModGrantedUnits.IsGranted(UnitData.enumUnitID.SAKAMOTO_GUNNER))
+                        {
+                            if (gunner.stockValue <= 0) gunner.stockValue = 1;
+                        }
+                        else if (gunner.stockValue > 0)
+                        {
+                            gunner.stockValue = 0;
+                            LogHelper.LogInfo("[GetUserData] ガンナー坂本を未所持に戻しました");
+                        }
                     }
 
                     // 選択キャラが未所持なら、本編同様に所持キャラの先頭へ切り替える
